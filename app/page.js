@@ -31,6 +31,20 @@ function pad2(n) {
   return String(n).padStart(2, "0");
 }
 
+function kstNow() {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000);
+}
+
+function isWithinRecentMinutes(timeStr, now, minutes) {
+  if (!timeStr) return false;
+  const parts = timeStr.split(":").map(Number);
+  if (parts.some((n) => Number.isNaN(n))) return false;
+  const [hh, mm, ss = 0] = parts;
+  const eventMinutes = hh * 60 + mm + ss / 60;
+  const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes() + now.getUTCSeconds() / 60;
+  return Math.abs(nowMinutes - eventMinutes) <= minutes;
+}
+
 function ChevronIcon({ direction }) {
   const d = direction === "left" ? "M15 19l-7-7 7-7" : "M9 5l7 7-7 7";
   return (
@@ -48,8 +62,10 @@ function CalendarIcon() {
   );
 }
 
-function SessionRow({ index, s }) {
+function SessionRow({ index, s, now, isToday }) {
   const endLabel = s.exit_time || (s.is_ongoing ? "진행 중" : "--:--");
+  const entryRecent = isToday && isWithinRecentMinutes(s.entry_time, now, 10);
+  const exitRecent = isToday && isWithinRecentMinutes(s.exit_time, now, 10);
   const tags = [];
   if (s.is_add_time) tags.push({ text: "운영진 추가" });
   if (s.is_ongoing) tags.push({ text: "진행 중" });
@@ -62,9 +78,9 @@ function SessionRow({ index, s }) {
         <span className="session-index">{index + 1}</span>
         <div>
           <div className="session-time">
-            {s.entry_time || "--:--"}
+            <span className={entryRecent ? "blink" : undefined}>{s.entry_time || "--:--"}</span>
             <span className="arrow">→</span>
-            {endLabel}
+            <span className={exitRecent ? "blink" : undefined}>{endLabel}</span>
           </div>
           {tags.length > 0 && (
             <div className="session-tags">
@@ -98,9 +114,16 @@ export default function Home() {
   const [hasSavedLogin, setHasSavedLogin] = useState(false);
   const [visitCount, setVisitCount] = useState(null);
   const [isDark, setIsDark] = useState(false);
-  const [bannerOpen, setBannerOpen] = useState(true);
+  const [bannerOpen, setBannerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (phase !== "dashboard") return;
+    const id = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(id);
+  }, [phase]);
 
   useEffect(() => {
     fetch("/api/visits")
@@ -204,9 +227,10 @@ export default function Home() {
   const checkStatus = useCallback(
     async (override) => {
       try {
-        const y = override?.year ?? viewYear;
-        const m = override?.month ?? viewMonth;
-        const d = override?.day ?? viewDay;
+        const forceToday = override === "today";
+        const y = forceToday ? undefined : override?.year ?? viewYear;
+        const m = forceToday ? undefined : override?.month ?? viewMonth;
+        const d = forceToday ? undefined : override?.day ?? viewDay;
         const params = new URLSearchParams();
         if (y != null) params.set("year", y);
         if (m != null) params.set("month", m);
@@ -337,7 +361,7 @@ export default function Home() {
   async function handleRefresh() {
     if (busy) return;
     setBusy(true);
-    const ok = await checkStatus();
+    const ok = await checkStatus("today");
     setBusy(false);
     if (ok) pushToast("출퇴근 기록을 최신화했습니다.", "success");
   }
@@ -538,6 +562,10 @@ export default function Home() {
           </form>
         )}
 
+        {phase === "login" && visitCount != null && (
+          <p className="visit-counter">누적 방문자 {visitCount.toLocaleString()}명</p>
+        )}
+
         {phase === "dashboard" && data && (
           <>
             {error && <div className="error-box">{error}</div>}
@@ -610,7 +638,9 @@ export default function Home() {
                     <p>해당 날짜에 기록이 없습니다.</p>
                   </div>
                 ) : (
-                  data.today.sessions.map((s, i) => <SessionRow key={i} index={i} s={s} />)
+                  data.today.sessions.map((s, i) => (
+                    <SessionRow key={i} index={i} s={s} now={kstNow()} isToday={data.today.isToday} />
+                  ))
                 )}
               </div>
             </section>
@@ -740,10 +770,6 @@ export default function Home() {
               </div>
             </section>
           </>
-        )}
-
-        {visitCount != null && (
-          <p className="visit-counter">누적 방문자 {visitCount.toLocaleString()}명</p>
         )}
       </main>
 

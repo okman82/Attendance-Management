@@ -498,6 +498,16 @@ main.main-content {
   margin: 0 4px;
 }
 
+.session-time .blink {
+  color: var(--blue);
+  animation: blinkText 1s ease-in-out infinite;
+}
+
+@keyframes blinkText {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
 .session-tags {
   margin-top: 1px;
   display: flex;

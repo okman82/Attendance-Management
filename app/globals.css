@@ -262,13 +262,8 @@ h1 {
   margin-bottom: 14px;
 }
 
-.nav-group {
-  display: flex;
-  gap: 6px;
+.date-picker {
   flex-shrink: 0;
-}
-
-.nav-btn {
   background: #eef1f5;
   border: none;
   border-radius: 8px;
@@ -276,19 +271,28 @@ h1 {
   font-size: 13px;
   font-weight: 700;
   color: #333;
-  cursor: pointer;
-  white-space: nowrap;
+  font-family: inherit;
 }
 
-.nav-btn:disabled {
+.date-picker:disabled {
   color: #c2c6cc;
   background: #f4f5f7;
-  cursor: default;
 }
 
-.nav-btn:not(:disabled):hover {
-  background: #e3ebff;
-  color: var(--blue-dark);
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  width: 16px;
+  height: 16px;
 }
 
 .link-btn {

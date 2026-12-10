@@ -10,6 +10,7 @@ const ERROR_MESSAGES = {
 };
 
 const TARGET_HOURS_STORAGE_KEY = "cdy_target_hours";
+const SAVED_LOGIN_KEY = "cdy_saved_login";
 
 function formatHoursMinutes(totalSeconds) {
   const totalMinutes = Math.floor(totalSeconds / 60);
@@ -20,6 +21,10 @@ function formatHoursMinutes(totalSeconds) {
 
 function daysInMonth(year, month) {
   return new Date(year, month, 0).getDate();
+}
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
 }
 
 function SessionRow({ s }) {
@@ -55,6 +60,8 @@ export default function Home() {
   const [viewMonth, setViewMonth] = useState(null);
   const [viewDay, setViewDay] = useState(null);
   const [todayInfo, setTodayInfo] = useState(null); // {year, month, day} of the real KST today
+  const [rememberMe, setRememberMe] = useState(false);
+  const [hasSavedLogin, setHasSavedLogin] = useState(false);
 
   useEffect(() => {
     try {
@@ -63,7 +70,33 @@ export default function Home() {
     } catch {
       // localStorage를 쓸 수 없는 환경이면 그냥 목표 설정 없이 동작
     }
+    try {
+      const savedLogin = localStorage.getItem(SAVED_LOGIN_KEY);
+      if (savedLogin) {
+        const parsed = JSON.parse(savedLogin);
+        if (parsed && typeof parsed.userId === "string") {
+          setUserId(parsed.userId);
+          setPassword(parsed.password || "");
+          setRememberMe(true);
+          setHasSavedLogin(true);
+        }
+      }
+    } catch {
+      // 저장된 로그인 정보를 읽을 수 없으면 그냥 빈 폼으로 둠
+    }
   }, []);
+
+  function handleForgetSaved() {
+    try {
+      localStorage.removeItem(SAVED_LOGIN_KEY);
+    } catch {
+      // 무시
+    }
+    setHasSavedLogin(false);
+    setRememberMe(false);
+    setUserId("");
+    setPassword("");
+  }
 
   function handleTargetHoursChange(e) {
     const value = e.target.value;
@@ -129,44 +162,21 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function goToDay(delta) {
-    if (busy || !data || viewYear == null) return;
-    const dim = daysInMonth(viewYear, viewMonth);
-    const nextDay = viewDay + delta;
-    if (nextDay < 1 || nextDay > dim) return;
-    if (
-      todayInfo &&
-      delta > 0 &&
-      viewYear === todayInfo.year &&
-      viewMonth === todayInfo.month &&
-      viewDay >= todayInfo.day
-    ) {
-      return;
-    }
+  async function handleDayPick(e) {
+    const val = e.target.value; // "YYYY-MM-DD"
+    if (!val || busy || viewYear == null) return;
+    const [y, m, d] = val.split("-").map(Number);
+    if (y === viewYear && m === viewMonth && d === viewDay) return;
     setBusy(true);
-    await checkStatus({ year: viewYear, month: viewMonth, day: nextDay });
+    await checkStatus({ year: y, month: m, day: d });
     setBusy(false);
   }
 
-  async function goToMonth(delta) {
-    if (busy || !data || viewYear == null) return;
-    if (
-      todayInfo &&
-      delta > 0 &&
-      (viewYear > todayInfo.year ||
-        (viewYear === todayInfo.year && viewMonth >= todayInfo.month))
-    ) {
-      return;
-    }
-    let y = viewYear;
-    let m = viewMonth + delta;
-    if (m < 1) {
-      m = 12;
-      y -= 1;
-    } else if (m > 12) {
-      m = 1;
-      y += 1;
-    }
+  async function handleMonthPick(e) {
+    const val = e.target.value; // "YYYY-MM"
+    if (!val || busy || viewYear == null) return;
+    const [y, m] = val.split("-").map(Number);
+    if (y === viewYear && m === viewMonth) return;
     const d = todayInfo && y === todayInfo.year && m === todayInfo.month ? todayInfo.day : 1;
     setBusy(true);
     await checkStatus({ year: y, month: m, day: d });
@@ -186,7 +196,23 @@ export default function Home() {
       });
       const json = await res.json();
       if (json.success) {
-        setPassword("");
+        try {
+          if (rememberMe) {
+            localStorage.setItem(
+              SAVED_LOGIN_KEY,
+              JSON.stringify({ userId, password }),
+            );
+            setHasSavedLogin(true);
+          } else {
+            localStorage.removeItem(SAVED_LOGIN_KEY);
+            setHasSavedLogin(false);
+          }
+        } catch {
+          // localStorage를 쓸 수 없는 환경이면 그냥 저장 없이 진행
+        }
+        if (!rememberMe) {
+          setPassword("");
+        }
         await checkStatus();
       } else {
         setError(json.message || "로그인에 실패했습니다.");
@@ -223,25 +249,27 @@ export default function Home() {
     setBusy(false);
   }
 
-  const atTodayDay =
-    !!todayInfo &&
-    viewYear === todayInfo.year &&
-    viewMonth === todayInfo.month &&
-    viewDay >= todayInfo.day;
-  const atTodayMonth =
-    !!todayInfo &&
-    (viewYear > todayInfo.year ||
-      (viewYear === todayInfo.year && viewMonth >= todayInfo.month));
-  const prevDayDisabled = busy || viewDay <= 1;
-  const nextDayDisabled = busy || atTodayDay;
-  const nextMonthDisabled = busy || atTodayMonth;
+  const monthDays = viewYear != null ? daysInMonth(viewYear, viewMonth) : 31;
+  const isCurrentMonth =
+    !!todayInfo && viewYear === todayInfo.year && viewMonth === todayInfo.month;
+  const viewDateStr =
+    viewYear != null ? `${viewYear}-${pad2(viewMonth)}-${pad2(viewDay)}` : "";
+  const viewMonthStr = viewYear != null ? `${viewYear}-${pad2(viewMonth)}` : "";
+  const dayMinStr = viewYear != null ? `${viewYear}-${pad2(viewMonth)}-01` : undefined;
+  const dayMaxStr =
+    viewYear != null
+      ? isCurrentMonth
+        ? `${todayInfo.year}-${pad2(todayInfo.month)}-${pad2(todayInfo.day)}`
+        : `${viewYear}-${pad2(viewMonth)}-${pad2(monthDays)}`
+      : undefined;
+  const monthMaxStr = todayInfo ? `${todayInfo.year}-${pad2(todayInfo.month)}` : undefined;
 
   return (
     <div className="wrap">
       <h1>코디세이 출퇴근 확인</h1>
       <p className="subtitle">
         본인 계정으로 로그인하면 오늘/이번 달 출퇴근 기록을 바로 확인할 수 있습니다.
-        비밀번호는 저장하지 않고, 로그인 요청 전달에만 사용됩니다.
+        비밀번호는 서버에 저장되지 않으며, 로그인 요청 전달에만 사용됩니다.
       </p>
 
       {phase === "checking" && <div className="card center muted">확인 중…</div>}
@@ -275,9 +303,30 @@ export default function Home() {
               placeholder="비밀번호를 입력하세요."
             />
           </div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+            />
+            이메일/비밀번호 저장
+          </label>
+          <p className="muted" style={{ marginTop: -8, marginBottom: 14 }}>
+            체크 시 이 브라우저에만 저장됩니다 (암호화되지 않음).
+          </p>
           <button className="btn btn-primary" type="submit" disabled={busy}>
             {busy ? "로그인 중..." : "로그인"}
           </button>
+          {hasSavedLogin && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={handleForgetSaved}
+              style={{ display: "block", width: "100%", textAlign: "center", marginTop: 6 }}
+            >
+              저장된 로그인 정보 삭제
+            </button>
+          )}
         </form>
       )}
 
@@ -288,26 +337,17 @@ export default function Home() {
           <div className="card">
             <div className="top-row">
               <div className="section-title">
-                {data.today.isToday ? `오늘 (${data.today.date})` : data.today.date}
+                출퇴근 기록{data.today.isToday ? " · 오늘" : ""}
               </div>
-              <div className="nav-group">
-                <button
-                  type="button"
-                  className="nav-btn"
-                  onClick={() => goToDay(-1)}
-                  disabled={prevDayDisabled}
-                >
-                  ‹ 이전
-                </button>
-                <button
-                  type="button"
-                  className="nav-btn"
-                  onClick={() => goToDay(1)}
-                  disabled={nextDayDisabled}
-                >
-                  다음 ›
-                </button>
-              </div>
+              <input
+                type="date"
+                className="date-picker"
+                value={viewDateStr}
+                min={dayMinStr}
+                max={dayMaxStr}
+                onChange={handleDayPick}
+                disabled={busy}
+              />
             </div>
             {data.today.sessions.length === 0 ? (
               <p className="muted">해당 날짜에 기록이 없습니다.</p>
@@ -323,24 +363,14 @@ export default function Home() {
               <div className="section-title">
                 {data.month.year}년 {data.month.month}월 요약
               </div>
-              <div className="nav-group">
-                <button
-                  type="button"
-                  className="nav-btn"
-                  onClick={() => goToMonth(-1)}
-                  disabled={busy}
-                >
-                  ‹ 이전
-                </button>
-                <button
-                  type="button"
-                  className="nav-btn"
-                  onClick={() => goToMonth(1)}
-                  disabled={nextMonthDisabled}
-                >
-                  다음 ›
-                </button>
-              </div>
+              <input
+                type="month"
+                className="date-picker"
+                value={viewMonthStr}
+                max={monthMaxStr}
+                onChange={handleMonthPick}
+                disabled={busy}
+              />
             </div>
             <p className="stat-label">총 반영시간</p>
             <div className="big-number">{data.month.totalReflectedLabel}</div>
@@ -355,7 +385,7 @@ export default function Home() {
 
             <div className="goal-box">
               <div className="field-inline">
-                <label htmlFor="targetHours">월 목표 누적 출입시간</label>
+                <label htmlFor="targetHours">월 목표 누적 반영시간</label>
                 <input
                   id="targetHours"
                   type="number"
@@ -373,7 +403,7 @@ export default function Home() {
                 (() => {
                   const targetNum = parseFloat(targetHours);
                   const targetSeconds = targetNum * 3600;
-                  const remainingSeconds = targetSeconds - data.month.totalSystemSeconds;
+                  const remainingSeconds = targetSeconds - data.month.totalReflectedSeconds;
                   const reached = remainingSeconds <= 0;
                   return (
                     <>

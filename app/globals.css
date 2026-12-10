@@ -295,6 +295,13 @@ h1 {
   height: 16px;
 }
 
+.visit-counter {
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 24px;
+}
+
 .link-btn {
   background: none;
   border: none;

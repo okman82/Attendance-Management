@@ -62,6 +62,16 @@ export default function Home() {
   const [todayInfo, setTodayInfo] = useState(null); // {year, month, day} of the real KST today
   const [rememberMe, setRememberMe] = useState(false);
   const [hasSavedLogin, setHasSavedLogin] = useState(false);
+  const [visitCount, setVisitCount] = useState(null);
+
+  useEffect(() => {
+    fetch("/api/visits")
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.success) setVisitCount(json.count);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     try {
@@ -435,6 +445,10 @@ export default function Home() {
             </button>
           </div>
         </>
+      )}
+
+      {visitCount != null && (
+        <p className="visit-counter">누적 방문자 {visitCount.toLocaleString()}명</p>
       )}
     </div>
   );

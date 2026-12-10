@@ -986,6 +986,15 @@ main.main-content {
   color: var(--blue);
 }
 
+.compat-notice {
+  text-align: center;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+  margin-top: 10px;
+  opacity: 0.75;
+}
+
 /* ---------- compact spacing on small screens ---------- */
 
 @media (max-width: 480px) {
@@ -1093,6 +1102,10 @@ main.main-content {
   }
 
   .visit-counter {
+    margin-top: 6px;
+  }
+
+  .compat-notice {
     margin-top: 6px;
   }
 

@@ -590,6 +590,14 @@ export default function Home() {
           </a>
         )}
 
+        {phase === "login" && (
+          <p className="compat-notice">
+            본 서비스는 코디세이 웹사이트의 API 응답 구조를 비공식적으로 파싱합니다. 코디세이
+            측의 프런트엔드/백엔드 스펙(요청·응답 포맷)이 변경되면 파싱 로직과 호환되지 않아
+            정상 동작하지 않을 수 있습니다.
+          </p>
+        )}
+
         {phase === "dashboard" && data && (
           <>
             {error && <div className="error-box">{error}</div>}

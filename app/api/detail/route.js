@@ -25,6 +25,7 @@ export async function GET(req) {
   const now = new Date(Date.now() + 9 * 60 * 60 * 1000); // KST
   const year = searchParams.get("year") || String(now.getUTCFullYear());
   const month = searchParams.get("month") || String(now.getUTCMonth() + 1);
+  const day = searchParams.get("day") || String(now.getUTCDate());
 
   const cookieHeader = `JSESSIONID=${session.JSESSIONID}; XSRF-TOKEN=${session["XSRF-TOKEN"] || ""}`;
 
@@ -80,22 +81,23 @@ export async function GET(req) {
     return NextResponse.json({ success: false, reason: "format" }, { status: 502 });
   }
 
-  const todayStr = todayDateStringKST();
-  const todayEntry = findDay(json.detail_list, todayStr);
+  const selectedDateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const selectedEntry = findDay(json.detail_list, selectedDateStr);
   const totals = computeMonthlyTotals(json.detail_list);
-  const todayReflectedSeconds = todayEntry
-    ? (todayEntry.system_seconds || 0) + (todayEntry.add_seconds || 0)
+  const selectedReflectedSeconds = selectedEntry
+    ? (selectedEntry.system_seconds || 0) + (selectedEntry.add_seconds || 0)
     : 0;
   const sessions =
-    todayEntry && Array.isArray(todayEntry.sessions) ? todayEntry.sessions : [];
+    selectedEntry && Array.isArray(selectedEntry.sessions) ? selectedEntry.sessions : [];
 
   return NextResponse.json({
     success: true,
     today: {
-      date: todayStr,
+      date: selectedDateStr,
+      isToday: selectedDateStr === todayDateStringKST(),
       sessions,
-      reflectedSeconds: todayReflectedSeconds,
-      reflectedLabel: formatHoursMinutes(todayReflectedSeconds),
+      reflectedSeconds: selectedReflectedSeconds,
+      reflectedLabel: formatHoursMinutes(selectedReflectedSeconds),
     },
     month: {
       year: json.year ?? year,

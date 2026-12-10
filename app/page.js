@@ -18,6 +18,10 @@ function formatHoursMinutes(totalSeconds) {
   return `${hours}시간 ${String(minutes).padStart(2, "0")}분`;
 }
 
+function daysInMonth(year, month) {
+  return new Date(year, month, 0).getDate();
+}
+
 function SessionRow({ s }) {
   const left = `${s.entry_time || "--:--"} ~ ${
     s.exit_time || (s.is_ongoing ? "진행 중" : "--:--")
@@ -47,6 +51,10 @@ export default function Home() {
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
   const [targetHours, setTargetHours] = useState("");
+  const [viewYear, setViewYear] = useState(null);
+  const [viewMonth, setViewMonth] = useState(null);
+  const [viewDay, setViewDay] = useState(null);
+  const [todayInfo, setTodayInfo] = useState(null); // {year, month, day} of the real KST today
 
   useEffect(() => {
     try {
@@ -71,32 +79,99 @@ export default function Home() {
     }
   }
 
-  const checkStatus = useCallback(async () => {
-    try {
-      const res = await fetch("/api/detail", { cache: "no-store" });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setData(json);
-        setPhase("dashboard");
-        setError(null);
-        return;
+  const checkStatus = useCallback(
+    async (override) => {
+      try {
+        const y = override?.year ?? viewYear;
+        const m = override?.month ?? viewMonth;
+        const d = override?.day ?? viewDay;
+        const params = new URLSearchParams();
+        if (y != null) params.set("year", y);
+        if (m != null) params.set("month", m);
+        if (d != null) params.set("day", d);
+        const qs = params.toString();
+        const res = await fetch(`/api/detail${qs ? `?${qs}` : ""}`, {
+          cache: "no-store",
+        });
+        const json = await res.json();
+        if (res.ok && json.success) {
+          setData(json);
+          setPhase("dashboard");
+          setError(null);
+          const respYear = Number(json.month.year);
+          const respMonth = Number(json.month.month);
+          const respDay = Number(json.today.date.split("-")[2]);
+          setViewYear(respYear);
+          setViewMonth(respMonth);
+          setViewDay(respDay);
+          if (json.today.isToday) {
+            setTodayInfo({ year: respYear, month: respMonth, day: respDay });
+          }
+          return;
+        }
+        if (json.reason === "auth") {
+          setPhase("login");
+          setError(null);
+          return;
+        }
+        setError(ERROR_MESSAGES[json.reason] || "알 수 없는 오류가 발생했습니다.");
+        setPhase((prev) => (prev === "dashboard" ? "dashboard" : "login"));
+      } catch {
+        setError(ERROR_MESSAGES.network);
+        setPhase((prev) => (prev === "dashboard" ? "dashboard" : "login"));
       }
-      if (json.reason === "auth") {
-        setPhase("login");
-        setError(null);
-        return;
-      }
-      setError(ERROR_MESSAGES[json.reason] || "알 수 없는 오류가 발생했습니다.");
-      setPhase((prev) => (prev === "dashboard" ? "dashboard" : "login"));
-    } catch {
-      setError(ERROR_MESSAGES.network);
-      setPhase((prev) => (prev === "dashboard" ? "dashboard" : "login"));
-    }
-  }, []);
+    },
+    [viewYear, viewMonth, viewDay],
+  );
 
   useEffect(() => {
     checkStatus();
-  }, [checkStatus]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function goToDay(delta) {
+    if (busy || !data || viewYear == null) return;
+    const dim = daysInMonth(viewYear, viewMonth);
+    const nextDay = viewDay + delta;
+    if (nextDay < 1 || nextDay > dim) return;
+    if (
+      todayInfo &&
+      delta > 0 &&
+      viewYear === todayInfo.year &&
+      viewMonth === todayInfo.month &&
+      viewDay >= todayInfo.day
+    ) {
+      return;
+    }
+    setBusy(true);
+    await checkStatus({ year: viewYear, month: viewMonth, day: nextDay });
+    setBusy(false);
+  }
+
+  async function goToMonth(delta) {
+    if (busy || !data || viewYear == null) return;
+    if (
+      todayInfo &&
+      delta > 0 &&
+      (viewYear > todayInfo.year ||
+        (viewYear === todayInfo.year && viewMonth >= todayInfo.month))
+    ) {
+      return;
+    }
+    let y = viewYear;
+    let m = viewMonth + delta;
+    if (m < 1) {
+      m = 12;
+      y -= 1;
+    } else if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    const d = todayInfo && y === todayInfo.year && m === todayInfo.month ? todayInfo.day : 1;
+    setBusy(true);
+    await checkStatus({ year: y, month: m, day: d });
+    setBusy(false);
+  }
 
   async function handleLogin(e) {
     e.preventDefault();
@@ -141,8 +216,25 @@ export default function Home() {
     setData(null);
     setError(null);
     setPhase("login");
+    setViewYear(null);
+    setViewMonth(null);
+    setViewDay(null);
+    setTodayInfo(null);
     setBusy(false);
   }
+
+  const atTodayDay =
+    !!todayInfo &&
+    viewYear === todayInfo.year &&
+    viewMonth === todayInfo.month &&
+    viewDay >= todayInfo.day;
+  const atTodayMonth =
+    !!todayInfo &&
+    (viewYear > todayInfo.year ||
+      (viewYear === todayInfo.year && viewMonth >= todayInfo.month));
+  const prevDayDisabled = busy || viewDay <= 1;
+  const nextDayDisabled = busy || atTodayDay;
+  const nextMonthDisabled = busy || atTodayMonth;
 
   return (
     <div className="wrap">
@@ -194,27 +286,64 @@ export default function Home() {
           {error && <div className="error-box">{error}</div>}
 
           <div className="card">
-            <div className="section-title">오늘 ({data.today.date})</div>
+            <div className="top-row">
+              <div className="section-title">
+                {data.today.isToday ? `오늘 (${data.today.date})` : data.today.date}
+              </div>
+              <div className="nav-group">
+                <button
+                  type="button"
+                  className="nav-btn"
+                  onClick={() => goToDay(-1)}
+                  disabled={prevDayDisabled}
+                >
+                  ‹ 이전
+                </button>
+                <button
+                  type="button"
+                  className="nav-btn"
+                  onClick={() => goToDay(1)}
+                  disabled={nextDayDisabled}
+                >
+                  다음 ›
+                </button>
+              </div>
+            </div>
             {data.today.sessions.length === 0 ? (
-              <p className="muted">오늘 기록이 아직 없습니다.</p>
+              <p className="muted">해당 날짜에 기록이 없습니다.</p>
             ) : (
               data.today.sessions.map((s, i) => <SessionRow key={i} s={s} />)
             )}
-            <div className="stat-row">
-              <span>오늘 반영시간</span>
-              <strong>{data.today.reflectedLabel}</strong>
-            </div>
+            <p className="stat-label">반영시간</p>
+            <div className="big-number">{data.today.reflectedLabel}</div>
           </div>
 
           <div className="card">
-            <div className="section-title">
-              이번 달 요약 ({data.month.year}년 {data.month.month}월)
+            <div className="top-row">
+              <div className="section-title">
+                {data.month.year}년 {data.month.month}월 요약
+              </div>
+              <div className="nav-group">
+                <button
+                  type="button"
+                  className="nav-btn"
+                  onClick={() => goToMonth(-1)}
+                  disabled={busy}
+                >
+                  ‹ 이전
+                </button>
+                <button
+                  type="button"
+                  className="nav-btn"
+                  onClick={() => goToMonth(1)}
+                  disabled={nextMonthDisabled}
+                >
+                  다음 ›
+                </button>
+              </div>
             </div>
+            <p className="stat-label">총 반영시간</p>
             <div className="big-number">{data.month.totalReflectedLabel}</div>
-            <div className="stat-row">
-              <span>총 반영시간</span>
-              <strong>{data.month.totalReflectedLabel}</strong>
-            </div>
             <div className="stat-row">
               <span>총 출입시간</span>
               <strong>{data.month.totalSystemLabel}</strong>
@@ -224,44 +353,45 @@ export default function Home() {
               <strong>{data.month.totalAddLabel}</strong>
             </div>
 
-            <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
-              <label htmlFor="targetHours">월 목표 누적 출입시간</label>
-              <input
-                id="targetHours"
-                type="number"
-                min="0"
-                step="0.5"
-                inputMode="decimal"
-                value={targetHours}
-                onChange={handleTargetHoursChange}
-                placeholder="예: 80"
-              />
+            <div className="goal-box">
+              <div className="field-inline">
+                <label htmlFor="targetHours">월 목표 누적 출입시간</label>
+                <input
+                  id="targetHours"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  inputMode="decimal"
+                  value={targetHours}
+                  onChange={handleTargetHoursChange}
+                  placeholder="예: 80"
+                />
+              </div>
+              {targetHours !== "" &&
+                !Number.isNaN(parseFloat(targetHours)) &&
+                parseFloat(targetHours) > 0 &&
+                (() => {
+                  const targetNum = parseFloat(targetHours);
+                  const targetSeconds = targetNum * 3600;
+                  const remainingSeconds = targetSeconds - data.month.totalSystemSeconds;
+                  const reached = remainingSeconds <= 0;
+                  return (
+                    <>
+                      <div className="stat-row">
+                        <span>목표</span>
+                        <strong>{targetNum}시간 이상</strong>
+                      </div>
+                      <div className={`goal-remaining${reached ? " reached" : ""}`}>
+                        {reached
+                          ? "목표 달성 완료!"
+                          : `목표까지 ${formatHoursMinutes(remainingSeconds)} 남음`}
+                      </div>
+                    </>
+                  );
+                })()}
             </div>
-            {targetHours !== "" &&
-              !Number.isNaN(parseFloat(targetHours)) &&
-              parseFloat(targetHours) > 0 &&
-              (() => {
-                const targetNum = parseFloat(targetHours);
-                const targetSeconds = targetNum * 3600;
-                const remainingSeconds = targetSeconds - data.month.totalSystemSeconds;
-                const reached = remainingSeconds <= 0;
-                return (
-                  <>
-                    <div className="stat-row">
-                      <span>목표 누적 출입시간</span>
-                      <strong>{targetNum}시간 이상</strong>
-                    </div>
-                    <div className="stat-row">
-                      <span>목표까지 남은 시간</span>
-                      <strong>
-                        {reached ? "달성 완료" : formatHoursMinutes(remainingSeconds)}
-                      </strong>
-                    </div>
-                  </>
-                );
-              })()}
 
-            <p className="muted" style={{ textAlign: "right", marginTop: 8 }}>
+            <p className="muted" style={{ textAlign: "right", marginTop: 10 }}>
               마지막 조회: {data.lastChecked}
             </p>
           </div>

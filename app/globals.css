@@ -123,12 +123,10 @@ h1 {
 }
 
 .section-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #555;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 0;
 }
 
 .session-row {
@@ -162,15 +160,90 @@ h1 {
 .stat-row {
   display: flex;
   justify-content: space-between;
-  padding: 4px 0;
-  font-size: 14px;
+  align-items: baseline;
+  padding: 9px 0;
+  font-size: 15px;
+  border-top: 1px solid var(--border);
+}
+
+.stat-row:first-of-type {
+  border-top: none;
+}
+
+.stat-row span {
+  color: var(--muted);
+}
+
+.stat-row strong {
+  font-size: 16px;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 2px;
 }
 
 .big-number {
-  font-size: 24px;
-  font-weight: 700;
+  font-size: 30px;
+  font-weight: 800;
   color: var(--blue);
-  margin-bottom: 6px;
+  margin-bottom: 10px;
+  letter-spacing: -0.01em;
+}
+
+.field-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.field-inline label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.field-inline input {
+  width: 92px;
+  flex-shrink: 0;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.field-inline input:focus {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+.goal-box {
+  margin-top: 14px;
+  padding: 14px;
+  background: #f1f6ff;
+  border: 1px solid #d7e6fd;
+  border-radius: 12px;
+}
+
+.goal-box .stat-row {
+  border-top: 1px solid #dce9fd;
+}
+
+.goal-remaining {
+  margin-top: 10px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--blue-dark);
+  text-align: center;
+}
+
+.goal-remaining.reached {
+  color: #15803d;
 }
 
 .muted {
@@ -186,7 +259,36 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 4px;
+  margin-bottom: 14px;
+}
+
+.nav-group {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.nav-btn {
+  background: #eef1f5;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #333;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nav-btn:disabled {
+  color: #c2c6cc;
+  background: #f4f5f7;
+  cursor: default;
+}
+
+.nav-btn:not(:disabled):hover {
+  background: #e3ebff;
+  color: var(--blue-dark);
 }
 
 .link-btn {

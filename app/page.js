@@ -112,7 +112,7 @@ export default function Home() {
   const [todayInfo, setTodayInfo] = useState(null); // {year, month, day} of the real KST today
   const [rememberMe, setRememberMe] = useState(false);
   const [hasSavedLogin, setHasSavedLogin] = useState(false);
-  const [visitCount, setVisitCount] = useState(null);
+  const [visitStats, setVisitStats] = useState(null); // {today, total}
   const [isDark, setIsDark] = useState(false);
   const [bannerOpen, setBannerOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
@@ -129,7 +129,7 @@ export default function Home() {
     fetch("/api/visits")
       .then((res) => res.json())
       .then((json) => {
-        if (json.success) setVisitCount(json.count);
+        if (json.success) setVisitStats({ today: json.today, total: json.total });
       })
       .catch(() => {});
   }, []);
@@ -562,8 +562,26 @@ export default function Home() {
           </form>
         )}
 
-        {phase === "login" && visitCount != null && (
-          <p className="visit-counter">누적 방문자 {visitCount.toLocaleString()}명</p>
+        {phase === "login" && visitStats != null && (
+          <p className="visit-counter">
+            오늘 방문자 {visitStats.today.toLocaleString()}
+            <span className="visit-counter-sep">·</span>
+            누적 방문자 {visitStats.total.toLocaleString()}
+          </p>
+        )}
+
+        {phase === "login" && (
+          <a
+            href="https://github.com/okman82/Attendance-Management"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="credit-line"
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+              <path fillRule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+            </svg>
+            만든 사람 GN루키마리너_옥경만 (okman82)
+          </a>
         )}
 
         {phase === "dashboard" && data && (

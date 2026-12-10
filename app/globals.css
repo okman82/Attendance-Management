@@ -965,6 +965,27 @@ main.main-content {
   margin-top: 10px;
 }
 
+.visit-counter-sep {
+  margin: 0 6px;
+  color: var(--border);
+}
+
+.credit-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 6px;
+  text-decoration: none;
+}
+
+.credit-line:hover {
+  color: var(--blue);
+}
+
 /* ---------- compact spacing on small screens ---------- */
 
 @media (max-width: 480px) {

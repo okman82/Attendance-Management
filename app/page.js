@@ -126,6 +126,12 @@ export default function Home() {
   }, [phase]);
 
   useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
     fetch("/api/visits")
       .then((res) => res.json())
       .then((json) => {

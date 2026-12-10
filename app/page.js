@@ -11,9 +11,13 @@ const ERROR_MESSAGES = {
 
 const TARGET_HOURS_STORAGE_KEY = "cdy_target_hours";
 const SAVED_LOGIN_KEY = "cdy_saved_login";
+const THEME_KEY = "cdy_theme";
+const DEFAULT_GOAL_HOURS = 80;
+const TOAST_DURATION_MS = 2400;
 
 function formatHoursMinutes(totalSeconds) {
-  const totalMinutes = Math.floor(totalSeconds / 60);
+  const safeSeconds = Math.max(0, totalSeconds);
+  const totalMinutes = Math.floor(safeSeconds / 60);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return `${hours}시간 ${String(minutes).padStart(2, "0")}분`;
@@ -27,23 +31,53 @@ function pad2(n) {
   return String(n).padStart(2, "0");
 }
 
-function SessionRow({ s }) {
-  const left = `${s.entry_time || "--:--"} ~ ${
-    s.exit_time || (s.is_ongoing ? "진행 중" : "--:--")
-  }`;
+function ChevronIcon({ direction }) {
+  const d = direction === "left" ? "M15 19l-7-7 7-7" : "M9 5l7 7-7 7";
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
+    </svg>
+  );
+}
+
+function SessionRow({ index, s }) {
+  const endLabel = s.exit_time || (s.is_ongoing ? "진행 중" : "--:--");
+  const tags = [];
+  if (s.is_add_time) tags.push({ text: "운영진 추가" });
+  if (s.is_ongoing) tags.push({ text: "진행 중" });
+  if (s.is_missing) {
+    tags.push({ text: `기록 누락${s.missing_type ? ` (${s.missing_type})` : ""}`, warn: true });
+  }
   return (
     <div className="session-row">
-      <span>
-        {left}
-        {s.is_add_time && <span className="session-tag">운영진 추가</span>}
-        {s.is_ongoing && <span className="session-tag">진행 중</span>}
-        {s.is_missing && (
-          <span className="session-tag warn">
-            기록 누락{s.missing_type ? ` (${s.missing_type})` : ""}
-          </span>
-        )}
-      </span>
-      <span>{s.duration || ""}</span>
+      <div className="session-row-left">
+        <span className="session-index">{index + 1}</span>
+        <div>
+          <div className="session-time">
+            {s.entry_time || "--:--"}
+            <span className="arrow">→</span>
+            {endLabel}
+          </div>
+          {tags.length > 0 && (
+            <div className="session-tags">
+              {tags.map((t, i) => (
+                <span key={i} className={`session-tag${t.warn ? " warn" : ""}`}>
+                  {t.text}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      {s.duration && <span className="session-duration">{s.duration}</span>}
     </div>
   );
 }
@@ -63,6 +97,10 @@ export default function Home() {
   const [rememberMe, setRememberMe] = useState(false);
   const [hasSavedLogin, setHasSavedLogin] = useState(false);
   const [visitCount, setVisitCount] = useState(null);
+  const [isDark, setIsDark] = useState(false);
+  const [bannerOpen, setBannerOpen] = useState(true);
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
+  const [toasts, setToasts] = useState([]);
 
   useEffect(() => {
     fetch("/api/visits")
@@ -94,7 +132,35 @@ export default function Home() {
     } catch {
       // 저장된 로그인 정보를 읽을 수 없으면 그냥 빈 폼으로 둠
     }
+    try {
+      const dark = localStorage.getItem(THEME_KEY) === "dark";
+      setIsDark(dark);
+      document.documentElement.classList.toggle("dark", dark);
+    } catch {
+      // 무시
+    }
   }, []);
+
+  function pushToast(message, type = "info") {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, TOAST_DURATION_MS);
+  }
+
+  function toggleTheme() {
+    setIsDark((prev) => {
+      const next = !prev;
+      document.documentElement.classList.toggle("dark", next);
+      try {
+        localStorage.setItem(THEME_KEY, next ? "dark" : "light");
+      } catch {
+        // 무시
+      }
+      return next;
+    });
+  }
 
   function handleForgetSaved() {
     try {
@@ -108,9 +174,7 @@ export default function Home() {
     setPassword("");
   }
 
-  function handleTargetHoursChange(e) {
-    const value = e.target.value;
-    setTargetHours(value);
+  function persistTargetHours(value) {
     try {
       if (value) {
         localStorage.setItem(TARGET_HOURS_STORAGE_KEY, value);
@@ -120,6 +184,21 @@ export default function Home() {
     } catch {
       // 무시
     }
+  }
+
+  function handleTargetHoursChange(e) {
+    const value = e.target.value;
+    setTargetHours(value);
+    persistTargetHours(value);
+  }
+
+  function adjustTarget(delta) {
+    const current = parseFloat(targetHours);
+    const base = !Number.isNaN(current) && current > 0 ? current : DEFAULT_GOAL_HOURS;
+    const next = Math.min(400, Math.max(1, base + delta));
+    const value = String(next);
+    setTargetHours(value);
+    persistTargetHours(value);
   }
 
   const checkStatus = useCallback(
@@ -150,18 +229,20 @@ export default function Home() {
           if (json.today.isToday) {
             setTodayInfo({ year: respYear, month: respMonth, day: respDay });
           }
-          return;
+          return true;
         }
         if (json.reason === "auth") {
           setPhase("login");
           setError(null);
-          return;
+          return false;
         }
         setError(ERROR_MESSAGES[json.reason] || "알 수 없는 오류가 발생했습니다.");
         setPhase((prev) => (prev === "dashboard" ? "dashboard" : "login"));
+        return false;
       } catch {
         setError(ERROR_MESSAGES.network);
         setPhase((prev) => (prev === "dashboard" ? "dashboard" : "login"));
+        return false;
       }
     },
     [viewYear, viewMonth, viewDay],
@@ -190,6 +271,25 @@ export default function Home() {
     const d = todayInfo && y === todayInfo.year && m === todayInfo.month ? todayInfo.day : 1;
     setBusy(true);
     await checkStatus({ year: y, month: m, day: d });
+    setBusy(false);
+  }
+
+  async function shiftDay(delta) {
+    if (busy || viewYear == null) return;
+    const dim = daysInMonth(viewYear, viewMonth);
+    const nextDay = viewDay + delta;
+    if (nextDay < 1 || nextDay > dim) return;
+    if (
+      todayInfo &&
+      delta > 0 &&
+      viewYear === todayInfo.year &&
+      viewMonth === todayInfo.month &&
+      viewDay >= todayInfo.day
+    ) {
+      return;
+    }
+    setBusy(true);
+    await checkStatus({ year: viewYear, month: viewMonth, day: nextDay });
     setBusy(false);
   }
 
@@ -237,8 +337,9 @@ export default function Home() {
   async function handleRefresh() {
     if (busy) return;
     setBusy(true);
-    await checkStatus();
+    const ok = await checkStatus();
     setBusy(false);
+    if (ok) pushToast("출퇴근 기록을 최신화했습니다.", "success");
   }
 
   async function handleLogout() {
@@ -259,6 +360,12 @@ export default function Home() {
     setBusy(false);
   }
 
+  async function confirmLogout() {
+    setLogoutModalOpen(false);
+    await handleLogout();
+    pushToast("안전하게 로그아웃되었습니다.", "info");
+  }
+
   const monthDays = viewYear != null ? daysInMonth(viewYear, viewMonth) : 31;
   const isCurrentMonth =
     !!todayInfo && viewYear === todayInfo.year && viewMonth === todayInfo.month;
@@ -274,182 +381,438 @@ export default function Home() {
       : undefined;
   const monthMaxStr = todayInfo ? `${todayInfo.year}-${pad2(todayInfo.month)}` : undefined;
 
+  const prevDayDisabled = busy || viewDay == null || viewDay <= 1;
+  const nextDayBlocked =
+    !!todayInfo &&
+    viewYear === todayInfo.year &&
+    viewMonth === todayInfo.month &&
+    viewDay >= todayInfo.day;
+  const nextDayDisabled = busy || viewDay == null || nextDayBlocked;
+
+  const targetNum = parseFloat(targetHours);
+  const hasTarget = !!data && !Number.isNaN(targetNum) && targetNum > 0;
+  const targetSeconds = hasTarget ? targetNum * 3600 : 0;
+  const monthReflectedSeconds = data ? data.month.totalReflectedSeconds : 0;
+  const remainingSeconds = hasTarget ? targetSeconds - monthReflectedSeconds : 0;
+  const goalReached = hasTarget && remainingSeconds <= 0;
+  const overSeconds = goalReached ? Math.abs(remainingSeconds) : 0;
+  const rawPercent = hasTarget ? (monthReflectedSeconds / targetSeconds) * 100 : 0;
+  const progressPercent = Math.min(100, Math.max(0, rawPercent));
+
+  const showBottomBar = phase === "dashboard" && !!data;
+
   return (
-    <div className="wrap">
-      <h1>코디세이 출퇴근 확인</h1>
-      <p className="subtitle">
-        본인 계정으로 로그인하면 오늘/이번 달 출퇴근 기록을 바로 확인할 수 있습니다.
-        비밀번호는 서버에 저장되지 않으며, 로그인 요청 전달에만 사용됩니다.
-      </p>
-
-      {phase === "checking" && <div className="card center muted">확인 중…</div>}
-
-      {phase === "login" && (
-        <form className="card" onSubmit={handleLogin}>
-          {error && <div className="error-box">{error}</div>}
-          <div className="field">
-            <label htmlFor="userId">이메일</label>
-            <input
-              id="userId"
-              name="username"
-              type="email"
-              autoComplete="username"
-              required
-              value={userId}
-              onChange={(e) => setUserId(e.target.value)}
-              placeholder="이메일을 입력하세요."
-            />
+    <div className={`wrap${showBottomBar ? " has-bottom-bar" : ""}`}>
+      <header className="app-header">
+        <div className="app-header-left">
+          <div className="app-icon-badge">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z" />
+            </svg>
           </div>
-          <div className="field">
-            <label htmlFor="password">비밀번호</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="비밀번호를 입력하세요."
-            />
+          <div>
+            <div className="app-title-row">
+              <h1>코디세이 출퇴근 확인</h1>
+              {phase === "dashboard" && (
+                <span className="status-pill status-pill-success">
+                  <span className="status-dot" />
+                  연동됨
+                </span>
+              )}
+            </div>
+            <p className="app-subtitle">오늘 및 월간 출퇴근 기록 대시보드</p>
           </div>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-            />
-            이메일/비밀번호 저장
-          </label>
-          <p className="muted" style={{ marginTop: -8, marginBottom: 14 }}>
-            체크 시 이 브라우저에만 저장됩니다 (암호화되지 않음).
-          </p>
-          <button className="btn btn-primary" type="submit" disabled={busy}>
-            {busy ? "로그인 중..." : "로그인"}
+        </div>
+        <div className="app-header-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            title="보안 및 개인정보 안내"
+            onClick={() => setBannerOpen((v) => !v)}
+            aria-label="보안 안내 보기"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+            </svg>
           </button>
-          {hasSavedLogin && (
-            <button
-              type="button"
-              className="link-btn"
-              onClick={handleForgetSaved}
-              style={{ display: "block", width: "100%", textAlign: "center", marginTop: 6 }}
-            >
-              저장된 로그인 정보 삭제
-            </button>
-          )}
-        </form>
+          <button
+            type="button"
+            className="icon-btn"
+            title="테마 전환"
+            onClick={toggleTheme}
+            aria-label="다크 모드 전환"
+          >
+            {isDark ? (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+              </svg>
+            ) : (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+              </svg>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {bannerOpen && (
+        <div className="security-banner">
+          <div className="security-banner-icon">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+            </svg>
+          </div>
+          <p>
+            본인 계정으로 오늘/이번 달 출퇴근 기록을 확인합니다. 비밀번호는 서버에 저장되지
+            않으며, &quot;저장&quot; 체크 시에만 이 브라우저에 저장됩니다.
+          </p>
+          <button
+            type="button"
+            className="icon-btn-sm"
+            onClick={() => setBannerOpen(false)}
+            aria-label="안내 닫기"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       )}
 
-      {phase === "dashboard" && data && (
-        <>
-          {error && <div className="error-box">{error}</div>}
+      <main className="main-content">
+        {phase === "checking" && <div className="card center muted">확인 중…</div>}
 
-          <div className="card">
-            <div className="top-row">
-              <div className="section-title">
-                출퇴근 기록{data.today.isToday ? " · 오늘" : ""}
-              </div>
+        {phase === "login" && (
+          <form className="card" onSubmit={handleLogin}>
+            {error && <div className="error-box">{error}</div>}
+            <div className="field">
+              <label htmlFor="userId">이메일</label>
               <input
-                type="date"
-                className="date-picker"
-                value={viewDateStr}
-                min={dayMinStr}
-                max={dayMaxStr}
-                onChange={handleDayPick}
-                disabled={busy}
+                id="userId"
+                name="username"
+                type="email"
+                autoComplete="username"
+                required
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                placeholder="이메일을 입력하세요."
               />
             </div>
-            {data.today.sessions.length === 0 ? (
-              <p className="muted">해당 날짜에 기록이 없습니다.</p>
-            ) : (
-              data.today.sessions.map((s, i) => <SessionRow key={i} s={s} />)
-            )}
-            <p className="stat-label">반영시간</p>
-            <div className="big-number">{data.today.reflectedLabel}</div>
-          </div>
-
-          <div className="card">
-            <div className="top-row">
-              <div className="section-title">
-                {data.month.year}년 {data.month.month}월 요약
-              </div>
+            <div className="field">
+              <label htmlFor="password">비밀번호</label>
               <input
-                type="month"
-                className="date-picker"
-                value={viewMonthStr}
-                max={monthMaxStr}
-                onChange={handleMonthPick}
-                disabled={busy}
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="비밀번호를 입력하세요."
               />
             </div>
-            <p className="stat-label">총 반영시간</p>
-            <div className="big-number">{data.month.totalReflectedLabel}</div>
-            <div className="stat-row">
-              <span>총 출입시간</span>
-              <strong>{data.month.totalSystemLabel}</strong>
-            </div>
-            <div className="stat-row">
-              <span>총 운영진 추가시간</span>
-              <strong>{data.month.totalAddLabel}</strong>
-            </div>
-
-            <div className="goal-box">
-              <div className="field-inline">
-                <label htmlFor="targetHours">월 목표 누적 반영시간</label>
-                <input
-                  id="targetHours"
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  inputMode="decimal"
-                  value={targetHours}
-                  onChange={handleTargetHoursChange}
-                  placeholder="예: 80"
-                />
-              </div>
-              {targetHours !== "" &&
-                !Number.isNaN(parseFloat(targetHours)) &&
-                parseFloat(targetHours) > 0 &&
-                (() => {
-                  const targetNum = parseFloat(targetHours);
-                  const targetSeconds = targetNum * 3600;
-                  const remainingSeconds = targetSeconds - data.month.totalReflectedSeconds;
-                  const reached = remainingSeconds <= 0;
-                  return (
-                    <>
-                      <div className="stat-row">
-                        <span>목표</span>
-                        <strong>{targetNum}시간 이상</strong>
-                      </div>
-                      <div className={`goal-remaining${reached ? " reached" : ""}`}>
-                        {reached
-                          ? "목표 달성 완료!"
-                          : `목표까지 ${formatHoursMinutes(remainingSeconds)} 남음`}
-                      </div>
-                    </>
-                  );
-                })()}
-            </div>
-
-            <p className="muted" style={{ textAlign: "right", marginTop: 10 }}>
-              마지막 조회: {data.lastChecked}
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+              />
+              이메일/비밀번호 저장
+            </label>
+            <p className="muted" style={{ marginTop: -8, marginBottom: 14 }}>
+              체크 시 이 브라우저에만 저장됩니다 (암호화되지 않음).
             </p>
-          </div>
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              {busy ? "로그인 중..." : "로그인"}
+            </button>
+            {hasSavedLogin && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={handleForgetSaved}
+                style={{ display: "block", width: "100%", textAlign: "center", marginTop: 6 }}
+              >
+                저장된 로그인 정보 삭제
+              </button>
+            )}
+          </form>
+        )}
 
-          <div className="btn-row">
+        {phase === "dashboard" && data && (
+          <>
+            {error && <div className="error-box">{error}</div>}
+
+            {/* 일별 출퇴근 기록 카드 */}
+            <section className="card">
+              <div className="card-header">
+                <div className="card-header-title">
+                  <h2>출퇴근 기록</h2>
+                  {data.today.isToday && <span className="badge badge-blue">오늘</span>}
+                </div>
+                <div className="pill-nav">
+                  <button
+                    type="button"
+                    className="pill-nav-arrow"
+                    onClick={() => shiftDay(-1)}
+                    disabled={prevDayDisabled}
+                    aria-label="이전 날짜"
+                  >
+                    <ChevronIcon direction="left" />
+                  </button>
+                  <div className="pill-date">
+                    <span>{viewDateStr}</span>
+                    <CalendarIcon />
+                    <input
+                      type="date"
+                      value={viewDateStr}
+                      min={dayMinStr}
+                      max={dayMaxStr}
+                      onChange={handleDayPick}
+                      disabled={busy}
+                      aria-label="날짜 선택"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="pill-nav-arrow"
+                    onClick={() => shiftDay(1)}
+                    disabled={nextDayDisabled}
+                    aria-label="다음 날짜"
+                  >
+                    <ChevronIcon direction="right" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="daily-metric-row">
+                <div>
+                  <p className="metric-label">일일 반영시간</p>
+                  <div className="metric-big blue">{data.today.reflectedLabel}</div>
+                </div>
+                <div
+                  className={`status-pill ${
+                    data.today.sessions.length ? "status-pill-success" : "status-pill-neutral"
+                  }`}
+                >
+                  <span className="status-dot" />
+                  <span>
+                    {data.today.sessions.length ? `출입 ${data.today.sessions.length}건` : "기록 없음"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="daily-logs">
+                {data.today.sessions.length === 0 ? (
+                  <div className="empty-state">
+                    <div className="empty-state-icon">
+                      <CalendarIcon />
+                    </div>
+                    <p>해당 날짜에 기록이 없습니다.</p>
+                  </div>
+                ) : (
+                  data.today.sessions.map((s, i) => <SessionRow key={i} index={i} s={s} />)
+                )}
+              </div>
+            </section>
+
+            {/* 월간 요약 카드 */}
+            <section className="card">
+              <div className="card-header">
+                <div>
+                  <h2>
+                    {data.month.year}년 {data.month.month}월 요약
+                  </h2>
+                  <p className="card-subtitle">누적 반영시간 및 월간 목표 현황</p>
+                </div>
+                <div className="pill-date">
+                  <span>
+                    {data.month.year}년 {data.month.month}월
+                  </span>
+                  <CalendarIcon />
+                  <input
+                    type="month"
+                    value={viewMonthStr}
+                    max={monthMaxStr}
+                    onChange={handleMonthPick}
+                    disabled={busy}
+                    aria-label="월 선택"
+                  />
+                </div>
+              </div>
+
+              <div className="monthly-hero">
+                <p className="metric-label">총 반영시간</p>
+                <div className="monthly-hero-row">
+                  <div className="metric-big blue">{data.month.totalReflectedLabel}</div>
+                  {hasTarget && <span className="badge badge-blue">{rawPercent.toFixed(1)}% 달성</span>}
+                </div>
+              </div>
+
+              <div className="stat-grid">
+                <div className="stat-tile">
+                  <div className="stat-tile-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
+                    </svg>
+                    총 출입시간
+                  </div>
+                  <div className="stat-tile-value">{data.month.totalSystemLabel}</div>
+                </div>
+                <div className="stat-tile">
+                  <div className="stat-tile-label">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    총 운영진 추가시간
+                  </div>
+                  <div className="stat-tile-value">{data.month.totalAddLabel}</div>
+                </div>
+              </div>
+
+              <div className="goal-box">
+                <div className="goal-box-header">
+                  <div>
+                    <label htmlFor="targetHours">월 목표 누적 반영시간</label>
+                    <span className="goal-requirement">
+                      {hasTarget ? `목표: ${targetNum}시간 이상` : "목표를 설정해보세요"}
+                    </span>
+                  </div>
+                  <div className="stepper">
+                    <button
+                      type="button"
+                      onClick={() => adjustTarget(-5)}
+                      aria-label="목표 시간 5시간 감소"
+                    >
+                      −
+                    </button>
+                    <div className="stepper-input">
+                      <input
+                        id="targetHours"
+                        type="number"
+                        min="1"
+                        max="400"
+                        inputMode="decimal"
+                        value={targetHours}
+                        onChange={handleTargetHoursChange}
+                        placeholder="80"
+                      />
+                      <span>시간</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => adjustTarget(5)}
+                      aria-label="목표 시간 5시간 증가"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <div className="progress-track">
+                  <div
+                    className={`progress-bar${goalReached ? " reached" : ""}`}
+                    style={{ width: `${hasTarget ? progressPercent : 0}%` }}
+                  />
+                </div>
+
+                <div className={`goal-remaining-box${goalReached ? " reached" : ""}`}>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>
+                    {!hasTarget
+                      ? "목표 시간을 입력하면 남은 시간이 표시됩니다."
+                      : goalReached
+                      ? `목표 달성 완료! (+${formatHoursMinutes(overSeconds)} 초과)`
+                      : `목표까지 ${formatHoursMinutes(remainingSeconds)} 남음`}
+                  </span>
+                </div>
+              </div>
+
+              <div className="card-footer-row">
+                <span className="live-indicator">
+                  <span className="pulse-dot" />
+                  실시간 조회 기준
+                </span>
+                <span>
+                  마지막 조회: <strong>{data.lastChecked}</strong>
+                </span>
+              </div>
+            </section>
+          </>
+        )}
+
+        {visitCount != null && (
+          <p className="visit-counter">누적 방문자 {visitCount.toLocaleString()}명</p>
+        )}
+      </main>
+
+      {showBottomBar && (
+        <div className="bottom-bar">
+          <div className="bottom-bar-inner">
             <button className="btn btn-primary" onClick={handleRefresh} disabled={busy}>
+              <svg
+                className={busy ? "spin" : ""}
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+              </svg>
               {busy ? "조회 중..." : "새로고침"}
             </button>
-            <button className="btn btn-secondary" onClick={handleLogout} disabled={busy}>
+            <button
+              className="btn btn-secondary"
+              onClick={() => setLogoutModalOpen(true)}
+              disabled={busy}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
+              </svg>
               로그아웃
             </button>
           </div>
-        </>
+        </div>
       )}
 
-      {visitCount != null && (
-        <p className="visit-counter">누적 방문자 {visitCount.toLocaleString()}명</p>
+      {logoutModalOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLogoutModalOpen(false);
+          }}
+        >
+          <div className="modal-box">
+            <div className="modal-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
+              </svg>
+            </div>
+            <h3>로그아웃 하시겠습니까?</h3>
+            <p>현재 세션이 종료되며, 출퇴근 기록을 다시 확인하려면 재로그인이 필요합니다.</p>
+            <div className="modal-actions">
+              <button className="btn btn-secondary" onClick={() => setLogoutModalOpen(false)}>
+                취소
+              </button>
+              <button className="btn btn-danger" onClick={confirmLogout}>
+                로그아웃
+              </button>
+            </div>
+          </div>
+        </div>
       )}
+
+      <div className="toast-container">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast toast-${t.type}`}>
+            <span className="toast-dot" />
+            {t.message}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

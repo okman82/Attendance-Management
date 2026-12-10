@@ -8,3 +8,10 @@ self.addEventListener("install", () => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
+
+// 안드로이드 Chrome은 "설치 가능" 판정을 위해 fetch 이벤트를 실제로 처리하는
+// 서비스 워커를 요구한다. 단, 아무것도 캐싱하지 않고 그대로 네트워크로만 전달해서
+// 항상 최신 데이터를 받아오도록 한다(오프라인 캐시 응답을 반환하지 않음).
+self.addEventListener("fetch", (event) => {
+  event.respondWith(fetch(event.request));
+});

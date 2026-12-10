@@ -9,6 +9,15 @@ const ERROR_MESSAGES = {
   rate_limited: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
 };
 
+const TARGET_HOURS_STORAGE_KEY = "cdy_target_hours";
+
+function formatHoursMinutes(totalSeconds) {
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours}시간 ${String(minutes).padStart(2, "0")}분`;
+}
+
 function SessionRow({ s }) {
   const left = `${s.entry_time || "--:--"} ~ ${
     s.exit_time || (s.is_ongoing ? "진행 중" : "--:--")
@@ -37,6 +46,30 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
+  const [targetHours, setTargetHours] = useState("");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(TARGET_HOURS_STORAGE_KEY);
+      if (saved) setTargetHours(saved);
+    } catch {
+      // localStorage를 쓸 수 없는 환경이면 그냥 목표 설정 없이 동작
+    }
+  }, []);
+
+  function handleTargetHoursChange(e) {
+    const value = e.target.value;
+    setTargetHours(value);
+    try {
+      if (value) {
+        localStorage.setItem(TARGET_HOURS_STORAGE_KEY, value);
+      } else {
+        localStorage.removeItem(TARGET_HOURS_STORAGE_KEY);
+      }
+    } catch {
+      // 무시
+    }
+  }
 
   const checkStatus = useCallback(async () => {
     try {
@@ -190,6 +223,44 @@ export default function Home() {
               <span>총 운영진 추가시간</span>
               <strong>{data.month.totalAddLabel}</strong>
             </div>
+
+            <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
+              <label htmlFor="targetHours">월 목표 누적 출입시간</label>
+              <input
+                id="targetHours"
+                type="number"
+                min="0"
+                step="0.5"
+                inputMode="decimal"
+                value={targetHours}
+                onChange={handleTargetHoursChange}
+                placeholder="예: 80"
+              />
+            </div>
+            {targetHours !== "" &&
+              !Number.isNaN(parseFloat(targetHours)) &&
+              parseFloat(targetHours) > 0 &&
+              (() => {
+                const targetNum = parseFloat(targetHours);
+                const targetSeconds = targetNum * 3600;
+                const remainingSeconds = targetSeconds - data.month.totalSystemSeconds;
+                const reached = remainingSeconds <= 0;
+                return (
+                  <>
+                    <div className="stat-row">
+                      <span>목표 누적 출입시간</span>
+                      <strong>{targetNum}시간 이상</strong>
+                    </div>
+                    <div className="stat-row">
+                      <span>목표까지 남은 시간</span>
+                      <strong>
+                        {reached ? "달성 완료" : formatHoursMinutes(remainingSeconds)}
+                      </strong>
+                    </div>
+                  </>
+                );
+              })()}
+
             <p className="muted" style={{ textAlign: "right", marginTop: 8 }}>
               마지막 조회: {data.lastChecked}
             </p>
